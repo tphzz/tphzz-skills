@@ -1,13 +1,47 @@
-# Declarative Patch Recipe Schema & `ptxlib` API Reference
+# Declarative Patch Recipe Schema (`ptxlib patch`)
 
-Reference for authoring JSON patch recipes executed by `ptxlib patch` and for direct Python use of [`ptxlib`](https://github.com/tphzz/ptxlib).
+Reference for authoring JSON patch recipes executed by `ptxlib patch <source>.ptx <recipe>.json`. For direct Python API usage, model field names, and programmatic scripts, see [python-api.md](./python-api.md).
 
-## 1. Declarative JSON Recipe Schema (`ptxlib patch`)
+## 1. Execution Order & Safety Guarantees
 
-All top-level keys are optional; unknown keys are rejected upfront.
+All top-level keys are optional; **unknown top-level keys are rejected upfront**.
 
-**Execution order:**
-`add_tracks` (preserving source `sample_rate` and `bit_depth`) → `add_buses` → `rename_buses` → `window_view` → `tracks` → `sends` → `inserts` → `groups` → `remove_tracks` → `deselect_all_tracks` → `slot_a_trim_db` (applied last via `patch_slot_a_trim_gains`, using post-rename track names).
+**Exact execution order:**
+1. `add_tracks` (via `build_offline_ptx_bytes`, preserving source `sample_rate` and `bit_depth`)
+2. `add_buses`
+3. `rename_buses`
+4. `window_view`
+5. `tracks`
+6. `sends`
+7. `inserts`
+8. `groups`
+9. `remove_tracks`
+10. `deselect_all_tracks` (runs inside step 1 when `add_tracks` is non-empty, or via `patch_deselect_all_tracks` after step 9 when `add_tracks` is empty)
+11. `slot_a_trim_db` (applied last via `patch_slot_a_trim_gains`, using post-rename track names)
+
+**Built-in safety checks in `ptxlib patch`:**
+- Refuses to overwrite the source `.ptx` or any existing output file (unless `--overwrite-derived` is passed for a non-source path).
+- Creates output parent directories automatically and writes atomically.
+- Verifies `verify_directory_0002(patched).is_valid` and fails if any new parse warnings appear compared to the source file.
+- Verifies identical source SHA-256 before and after writing.
+
+## 2. Valid Enum & Literal Values
+
+| Field | Allowed Values |
+| --- | --- |
+| `add_tracks[].track_type` | `"Aux"`, `"Vca"`, `"RoutingFolder"`, `"BasicFolder"`, `"Master"`, `"Midi"`, `"Instrument"` |
+| `format` (`add_buses`, `add_tracks`) | `"Mono"`, `"Stereo"`, `"LCR"`, `"Quad"`, `"LCRS"`, `"5.0"`, `"5.1"`, `"7.0"`, `"7.1"`, `"7.1.2"`, `"7.1.4"` (case-insensitive) |
+| `tracks[].height` | `"Micro"` (16 px), `"Mini"` (23), `"Small"` (43), `"Medium"` (97), `"Large"` (192), `"Jumbo"` (300), `"Extreme"` (600), or an `int` pixel height |
+| `tracks[].color` / `color_index` | Pro Tools palette index (`int`, e.g. `0..63`, `0xFFFE` = default/none) or `#RRGGBB` / `(r, g, b)` for `tracks[].color` (`add_tracks[].color_index` requires an `int`) |
+| `window_view.active_window` | `"Edit"`, `"Mix"` |
+| `slot` (`sends`, `inserts`, `source_slot`) | `"A"`..`"J"` (case-insensitive) or `0`..`9` |
+| `sends[].db` | `float` in dB (`-144.0` represents `-inf`, `0.0` = unity, max `+12.0`) |
+| `tracks[].volume_db` | `float` in dB (`-144.0` represents `-inf`, `0.0` = unity, max `+12.0`) |
+| `inserts[].action` | `"state"` (default), `"sidechain"`, `"clone"`, `"remove"` |
+| `groups[].action` | `"modify"` (default), `"add"`, `"delete"` |
+| `groups[].group_type` | `"Mix/Edit"` (default), `"Edit"`, `"Mix"` |
+
+## 3. Complete JSON Recipe Example
 
 ```json
 {
@@ -106,31 +140,10 @@ All top-level keys are optional; unknown keys are rejected upfront.
 }
 ```
 
-### Recipe Semantics & Safety Guarantees
-- **Immutability guard:** `ptxlib patch` refuses to overwrite the source `.ptx` or an existing derived output (unless `--overwrite-derived` is passed for a non-source file), creates parent directories automatically, and verifies identical source SHA-256 after writing.
-- **Warning diffing:** Post-patch validation fails on any `0x0002` offset-directory mismatch or any newly introduced parse warning compared to the source file.
-- **`groups` `modify`:** Supports `members` (full replacement), `add_members` (append), `remove_members` (remove), `new_name`, `vca`, and `active`. Both Edit and Mix group tables stay mirrored automatically.
-- **`inserts` `clone`:** Byte-exact AAX `0x1038` state cloning within the same session (`source_ptx: null`) or from an external donor `.ptx` (`source_ptx: "donor.ptx"`), remapping `0x1018` plugin indices and resetting cross-session `settings_index` to `0xFFFF` automatically.
+## 4. Operation-Specific Notes
 
-## 2. Public `ptxlib` Python API Summary
-
-- **Session Open & Inspection:** `PtxSession.open(path)`, `PtxSession.from_bytes(raw)`, `audit_session(sess)`, `verify_directory_0002(path_or_bytes)`, `diff_ptx_chunks(a, b)`, `preflight_relink(sess, search_dirs)`.
-- **Routing Graphs & Visualizations:** `sess.routing_graph(...)`, `sess.to_mermaid(...)`, `sess.to_graphml(...)`, `sess.to_routing_json(...)`, `sess.to_routing_html(...)`, `export_routing_html(...)`, `build_routing_html_payload(...)` (structured JSON schema for web/Pyodide UIs).
-- **AAX `0x1038` Container Readers & Plugin Decoders:** `ins.state.subchunks`, `ins.state.subchunk(fourcc)`, `extract_insert_state_containers(ins)`, `decode_vc2_xml(raw)`, `parse_vc2_xml_params(raw)`, `decode_zip_json(raw)`, `decode_ffbs_payload(raw)`, `decode_insert_parameters(ins)`, `decode_plugin_insert(ins)`, `register_plugin_decoder(name, fn)`, `unregister_plugin_decoder(name)`, `list_registered_plugin_decoders()`, `insert_state_hash(ins)`.
-- **Surgical Mutation & Offline Writing:** `sess.edit()` (`PtxSessionEditor`: `add_bus`, `rename_bus`, `add_group`, `modify_group`, `delete_group`, `remove_tracks`, `set_window_view`, `set_session_settings`, `track(...).rename/set_volume/set_pan/set_solo_safe/set_height/set_color/set_hidden/set_inactive/set_input/clear_input/set_output/set_folder/set_send/clear_send/set_insert_state/set_insert_sidechain/clone_insert_from/remove_insert`), `build_offline_ptx_bytes` (`OfflinePtxWriteRequest`, `OfflineNonAudioTrackRequest`), `patch_deselect_all_tracks`, and `patch_slot_a_trim_gains`.
-
-## 3. Extending Plugin State Decoders
-
-`ptxlib.plugin_decoders` ships built-in decoders for **FabFilter Pro-Q 4**, **SSL 4K E**, **SSL Native Bus Compressor 2**, and **DMG Audio TrackLimit**, plus a generic `0x1038` container fallback and a thread-safe runtime registry:
-
-```python
-from ptxlib import PtxInsert, decode_vc2_xml, register_plugin_decoder
-
-def decode_my_plugin(ins: PtxInsert) -> dict[str, object]:
-    sc = ins.state.subchunk("juce") if ins.state else None
-    return {"decoder": "my_plugin", "xml": decode_vc2_xml(sc.raw_bytes) if sc else None}
-
-register_plugin_decoder("My Plugin", decode_my_plugin)
-```
-
-To contribute a new built-in decoder upstream, add it to `ptxlib/src/ptxlib/plugin_decoders.py` with unit tests in `ptxlib/tests/test_plugin_decoders.py`.
+- **`tracks[].input: null`** clears the track input (`No Input`).
+- **`tracks[].slot_a_trim_db`** patches a supported Slot A trim plugin (`Avid Trim`, `DMG Audio TrackControl`, or `Process.Audio Protility`) to the requested gain in dB. If a track is also renamed in the same entry, the post-rename name is targeted automatically.
+- **`groups` `modify`** accepts any combination of `new_name`, `members` (full replacement), `add_members` (append), `remove_members` (remove), `vca` (track name or `null` to unlink), and `active` (`bool`). Both Edit and Mix group tables stay mirrored automatically.
+- **`inserts` `clone`** performs byte-exact AAX `0x1038` state cloning within the same session (`source_ptx: null`) or from an external donor `.ptx` (`source_ptx: "donor.ptx"`, resolved relative to the source `.ptx` if relative), remapping `0x1018` plugin indices and resetting cross-session `settings_index` to `0xFFFF` automatically.
+- **Note on operations outside the recipe schema:** Pan (`set_pan`), mute/solo (`set_mute`, `set_solo`), stock plugin insertion (`set_insert`), clips/fades/MIDI, tempo/meter/markers, automation lanes, and sample-rate/bit-depth changes (`set_session_settings`) are done in Python via `PtxSessionEditor`—see [python-api.md](./python-api.md).
