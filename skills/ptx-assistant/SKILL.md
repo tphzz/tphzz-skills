@@ -1,23 +1,15 @@
 ---
 name: ptx-assistant
-description: >-
-  Pro Tools .ptx/.ptxt session and template assistant powered by ptxlib
-  (zero-dependency pure Python). Inspect sessions and templates, visualize
-  interactive routing graphs, decode embedded AAX plugin states, compare
-  revisions, advise on mixing/mastering/recording template architecture, and
-  apply safe immutable-source offline patches. Use whenever the user asks to
-  inspect, critique, reorganize, extend, diff, plot, audit, or modify Pro Tools
-  .ptx or .ptxt files, inspect AAX plugin presets/defaults, or derive new
-  template variants.
+description: "Pro Tools .ptx/.ptxt session and template assistant powered by ptxlib (zero-dependency pure Python). Inspect sessions and templates, visualize interactive routing graphs, decode embedded AAX plugin states, compare revisions, advise on mixing/mastering/recording template architecture, and apply safe immutable-source offline patches. Use whenever the user asks to inspect, critique, reorganize, extend, diff, plot, audit, or modify Pro Tools .ptx or .ptxt files, inspect AAX plugin presets/defaults, or derive new template variants."
 license: MIT
-compatibility: >-
-  Requires Python >= 3.11 and ptxlib (https://github.com/tphzz/ptxlib). Works
-  offline with zero third-party Python dependencies.
+compatibility: "Requires Python >= 3.11 and ptxlib (https://github.com/tphzz/ptxlib). Works offline with zero third-party Python dependencies."
 ---
 
 # PTX Assistant
 
 Offline Pro Tools `.ptx` / `.ptxt` session analysis, routing visualization, AAX plugin state inspection, pro-audio architecture advisory, and safe immutable-source patching powered by [`ptxlib`](https://github.com/tphzz/ptxlib).
+
+Resolve `references/` paths relative to the directory containing this `SKILL.md`.
 
 ## Binding Guardrails
 

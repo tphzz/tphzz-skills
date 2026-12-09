@@ -18,11 +18,20 @@ npx skills add tphzz/tphzz-skills
 
 ### Manual Installation
 
-Copy any skill directory under `skills/` into your agent's skills directory (for example `~/.agents/skills/`, `~/.gemini/config/skills/`, or `~/.claude/skills/`):
+Copy any skill directory under `skills/` into your agent's global (or project-local) skills directory:
+
+| Agent | Global Path | Project Path |
+| --- | --- | --- |
+| **Codex** | `~/.agents/skills/` | `.agents/skills/` |
+| **OpenCode** | `~/.agents/skills/` or `~/.config/opencode/skills/` | `.agents/skills/` or `.opencode/skills/` |
+| **Antigravity** | `~/.agents/skills/` or `~/.gemini/config/skills/` | `.agents/skills/` |
+| **Claude Code** | `~/.claude/skills/` | `.claude/skills/` |
 
 ```bash
 git clone https://github.com/tphzz/tphzz-skills.git
 cp -r tphzz-skills/skills/ptx-assistant ~/.agents/skills/ptx-assistant
+# For Claude Code:
+cp -r tphzz-skills/skills/ptx-assistant ~/.claude/skills/ptx-assistant
 ```
 
 ### Installing `ptxlib` (for `ptx-assistant`)
