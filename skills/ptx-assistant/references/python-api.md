@@ -1,6 +1,6 @@
 # `ptxlib` Python API Reference (v0.1.0)
 
-Verified field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib`. Use this reference instead of inspecting `ptxlib` source files.
+Verified field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib`.
 
 ## 1. Opening & Inspecting a Session (`PtxSession`)
 

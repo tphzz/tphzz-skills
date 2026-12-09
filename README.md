@@ -34,32 +34,26 @@ cp -r tphzz-skills/skills/ptx-assistant ~/.agents/skills/ptx-assistant
 cp -r tphzz-skills/skills/ptx-assistant ~/.claude/skills/ptx-assistant
 ```
 
-### Installing `ptxlib` (Dependency for `ptx-assistant`)
+### Installing `ptxlib` (Prerequisite for `ptx-assistant`)
 
-> **Note:** `npx skills add` only installs the skill files (`SKILL.md` and `references/`) — it does **not** install Python packages.
+> **Note:** `npx skills add` installs only the skill files (`SKILL.md` and `references/`) — it does **not** install Python packages. For security, `ptx-assistant` never auto-downloads or installs packages on your behalf; install `ptxlib` once yourself beforehand.
 
-`ptx-assistant` relies on [`ptxlib`](https://github.com/tphzz/ptxlib) (Python >= 3.11, zero third-party dependencies, no `git` required). You have two options:
+`ptxlib` requires Python >= 3.11 and has zero third-party dependencies (and needs no `git` when installed from a release archive):
 
-1. **Install once globally (recommended):** Works offline, works inside network-restricted agent sandboxes (e.g. Codex's default sandbox), requires no `uvx` network fetch at runtime, and makes the `ptxlib` CLI available in any terminal:
+```bash
+# Using uv (isolated global CLI, recommended)
+uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
 
-   ```bash
-   # Using uv (isolated global CLI, recommended)
-   uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+# Using pipx (isolated global CLI)
+pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
 
-   # Using pipx (isolated global CLI)
-   pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+# Using plain pip (into active env, or add --user)
+pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+```
 
-   # Using plain pip (into active env, or add --user)
-   pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
-   ```
+*(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
 
-   *(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
-
-2. **Zero-install on demand via `uvx` (online agents with `uv`):** If you skip pre-installation, `ptx-assistant` automatically falls back to ephemeral execution whenever `uv` and network access are available:
-
-   ```bash
-   uvx --from "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip" ptxlib --help
-   ```
+Once installed, `ptxlib` works **100% offline**, including inside network-restricted agent sandboxes (such as Codex's default sandbox), and is directly available as `ptxlib` in any terminal.
 
 ## License
 
