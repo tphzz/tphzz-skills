@@ -79,8 +79,13 @@ ptxlib patch <source>.ptx <recipe>.json [--suffix SLUG] [--out PATH] [--overwrit
 4. Present prioritized findings separating **definite bugs** from **intentional workflow choices**.
 
 ### B. Safe Offline Patching & Batch Modification
-1. Confirm the exact edits with the user.
-2. Prefer declarative JSON recipes via `ptxlib patch <source>.ptx <recipe>.json`—read [references/recipe-schema.md](./references/recipe-schema.md) for the exact schema and valid enum values.
+1. **Always plan & confirm positioning and colors before adding or reorganizing tracks, folders, Auxes, or VCAs:**
+   - Inspect the session's current track order, folder boundaries, VCA bank location, and color palette (`color_index` + `#RRGGBB` per folder/role — see Pattern D in [references/python-api.md](./references/python-api.md)) first.
+   - **Never silently append new tracks to the bottom of the session or leave them uncolored (`0xFFFE`).** Before authoring a recipe or `.ptx`, ask the user to confirm each new/moved track with **concrete, template-consistent recommended suggestions**:
+     - **Exact position:** Recommend explicit `insert_before`, `insert_after` (note: `insert_after` a folder places immediately after that folder's entire subtree), or `parent_folder` + `folder_position` (`"start"` / `"end"`) matching the template's section/bank convention (e.g., new stem folder right after its sibling family; new VCA inside the existing VCA bank or alongside its folder).
+     - **Consistent color:** Recommend explicit `color_from_track` (or matching palette `color_index` / `#RRGGBB`) derived from the session's existing color scheme (parent folder, sibling stem, or dedicated VCA/FX color convention), naming the reference track and color so the user can approve or adjust it.
+     - **Routing & control parity:** Recommend output bus, Solo Safe (for Aux/RoutingFolder), track height, and Mix/Edit group + VCA linkage.
+2. Prefer declarative JSON recipes via `ptxlib patch <source>.ptx <recipe>.json`—read [references/recipe-schema.md](./references/recipe-schema.md) for the exact schema (`insert_before`, `insert_after`, `folder_position`, `move_before`, `move_after`, `reorder_tracks`, `color`, `color_from_track`) and valid enum values.
 3. For programmatic edits outside the JSON recipe schema (e.g., clips, fades, MIDI, tempo/meter/markers, automation lanes, session settings, stock plugin params, or complex procedural derivation), read [references/python-api.md](./references/python-api.md) and follow its safe-patch pattern (`verify_directory_0002`, warning diff, `atomic_write_bytes`, unchanged source SHA-256).
 4. Run `ptxlib diff <source>.ptx <new>.ptx` to confirm only the intended tracks, buses, sends, inserts, groups, or chunks changed.
 5. Report the exact new suffixed filename and invite the user to verify it in Pro Tools.

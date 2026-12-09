@@ -1,4 +1,4 @@
-# `ptxlib` Python API Reference (v0.1.0)
+# `ptxlib` Python API Reference (v0.2.0)
 
 Verified field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib`.
 
@@ -90,6 +90,8 @@ sess = PtxSession.open("MixTemplate.ptx")   # or PtxSession.from_bytes(raw_bytes
 - `ed.add_group(name: str, tracks: Sequence[TrackEditor | TrackRef], *, group_type: str = "Mix/Edit", vca: TrackEditor | TrackRef | None = None, active: bool = True, attributes: PtxGroupAttributes | None = None) -> Self`
 - `ed.modify_group(name: str, *, new_name=None, tracks=None, add_tracks=None, remove_tracks=None, vca=UNSET, group_type=None, active=None) -> Self`
 - `ed.delete_group(name: str) -> Self`
+- `ed.move_track(track, *, before=None, after=None, folder=UNSET, folder_position="end") -> Self` *(moves folder subtrees together; updates both linear order and `0x210C`)*
+- `ed.reorder_tracks(ordered_tracks: Sequence[TrackEditor | TrackRef]) -> Self` *(full session bijection enforcing folder contiguity)*
 - `ed.remove_tracks(tracks: Sequence[TrackEditor | TrackRef], *, cascade_folder_children: bool = False) -> Self`
 - `ed.deselect_all_tracks() -> Self`
 - `ed.set_window_view(*, active_window: str | None = None, edit_scroll_y: int | None = None) -> Self`
@@ -104,7 +106,7 @@ sess = PtxSession.open("MixTemplate.ptx")   # or PtxSession.from_bytes(raw_bytes
 - `set_mute(muted=True)`, `set_solo(soloed=True)`, `set_solo_safe(solo_safe=True)`
 - `set_hidden(hidden=True)`, `set_inactive(inactive=True)`, `set_height(height: str | int)`, `set_color(color: int | str | tuple[int,int,int])`
 - `set_input(bus: BusHandle | str | None)`, `clear_input()`, `set_output(bus: BusHandle | str | None, *, additional=None)`
-- `set_folder(folder: TrackEditor | str | None)`, `set_folder_open(is_open=True)`, `set_timebase(timebase: str)`, `set_user_delay(samples: int)`
+- `set_folder(folder: TrackEditor | str | None)`, `set_folder_open(is_open=True)`, `move_before(anchor)`, `move_after(anchor)`, `set_timebase(timebase: str)`, `set_user_delay(samples: int)`
 - `set_send(slot: str | int, bus=None, *, db=None, pre_fader=None, muted=None, inactive=None, pan_left=None, pan_right=None, overwrite_automation=False)`, `clear_send(slot)`
 - `set_insert(slot, plugin, *, preset=None, params=None, gain_db=None, sidechain_bus=None, multi_mono=False, bypassed=False, active=True)`
 - `set_insert_param(slot, param_name: str, value)`, `set_insert_state(slot, *, bypassed=None, active=None)`, `set_insert_sidechain(slot, sidechain_bus)`, `remove_insert(slot)`
@@ -112,8 +114,8 @@ sess = PtxSession.open("MixTemplate.ptx")   # or PtxSession.from_bytes(raw_bytes
 - `automate_volume(points, *, timebase=None)` / `automate_mute(points)` / `automate_pan(points, *, right=False)` / `automate_send(slot, parameter, points)` / `automate_plugin(slot, param_id, points)`
 - `clip_at(position) -> ClipEditor` (`set_gain`, `automate_gain`, `set_mute`, `set_color`, `set_loop`, `set_fade_in`, `set_fade_out`, `split`, `move_to`, `trim`, `duplicate_to`, `delete`)
 
-### Adding New Non-Audio Tracks (`build_offline_ptx_bytes`)
-`PtxSessionEditor` edits existing tracks; to **add** Aux, VCA, RoutingFolder, BasicFolder, Master, Midi, or Instrument tracks, run `build_offline_ptx_bytes` first:
+### Adding New Non-Audio Tracks with Exact Positioning (`build_offline_ptx_bytes`)
+`PtxSessionEditor` edits/moves existing tracks; to **add** Aux, VCA, RoutingFolder, BasicFolder, Master, Midi, or Instrument tracks at exact positions, use `build_offline_ptx_bytes` with `insert_before`, `insert_after`, or `parent_folder_name` + `folder_position` (`"start"` | `"end"`):
 ```python
 from ptxlib import OfflineNonAudioTrackRequest, OfflinePtxWriteRequest, build_offline_ptx_bytes
 
@@ -122,18 +124,24 @@ req = OfflinePtxWriteRequest(
     bit_depth=sess.info.bit_depth or 24,
     extra_tracks=(
         OfflineNonAudioTrackRequest(
+            track_name="PERC", track_type="RoutingFolder", track_format="Stereo",
+            insert_after="DRUMS", color_index=sess.track("DRUMS").color_index,
+        ),
+        OfflineNonAudioTrackRequest(
             track_name="VOX-VCA", track_type="Vca",
-            parent_folder_name="VOX", color_index=35,
+            insert_after="DRM-VCA", color_index=sess.track("VOX").color_index,
         ),
         OfflineNonAudioTrackRequest(
             track_name="FX-VERB", track_type="Aux", track_format="Stereo",
-            output_bus_name="MIX-BUS", color_index=41,
+            parent_folder_name="FX", folder_position="end",
+            output_bus_name="MIX-BUS", color_index=sess.track("FX").color_index,
         ),
     ),
     deselect_all_tracks=True,
 )
 new_raw, _write_result = build_offline_ptx_bytes(src_path.read_bytes(), req)
 ```
+Standalone buffer/bytes helpers are also exported: `patch_move_track(raw, track_ref, *, before=None, after=None, folder=UNSET, folder_position="end")` and `patch_reorder_tracks(raw, ordered_track_refs)`.
 
 ## 4. AAX `0x1038` Plugin State Decoders
 
@@ -210,4 +218,15 @@ def decode_my_plugin(ins: PtxInsert) -> dict[str, object]:
     return {"decoder": "my_plugin", "xml": decode_vc2_xml(sc.raw_bytes) if sc else None}
 
 register_plugin_decoder("My Plugin", decode_my_plugin)
+```
+
+### Pattern D: Inspect Track Order, Folder Boundaries & Color Palette Before Planning
+```python
+from ptxlib import PtxSession
+
+sess = PtxSession.open("Template.ptx")
+for t in sess.tracks:
+    hex_col = f"#{t.color_rgb[0]:02x}{t.color_rgb[1]:02x}{t.color_rgb[2]:02x}" if t.color_rgb else "-"
+    parent = t.parent_folder_name or "(top-level)"
+    print(f"{t.index:3d}  {t.track_type:<13}  {t.name:<18}  parent={parent:<14}  color={t.color_index} ({hex_col})")
 ```

@@ -7,17 +7,18 @@ Reference for authoring JSON patch recipes executed by `ptxlib patch <source>.pt
 All top-level keys are optional; **unknown top-level keys are rejected upfront**.
 
 **Exact execution order:**
-1. `add_tracks` (via `build_offline_ptx_bytes`, preserving source `sample_rate` and `bit_depth`)
+1. `add_tracks` (via `build_offline_ptx_bytes`, preserving source `sample_rate` and `bit_depth`, honoring `insert_before` / `insert_after` / `folder_position` and `color` / `color_from_track`)
 2. `add_buses`
 3. `rename_buses`
 4. `window_view`
-5. `tracks`
+5. `tracks` (including `folder` reparenting with contiguity, `move_before` / `move_after`, and `color` / `color_from_track`)
 6. `sends`
 7. `inserts`
 8. `groups`
-9. `remove_tracks`
-10. `deselect_all_tracks` (runs inside step 1 when `add_tracks` is non-empty, or via `patch_deselect_all_tracks` after step 9 when `add_tracks` is empty)
-11. `slot_a_trim_db` (applied last via `patch_slot_a_trim_gains`, using post-rename track names)
+9. `reorder_tracks` (full session bijection enforcing folder contiguity)
+10. `remove_tracks`
+11. `deselect_all_tracks` (runs inside step 1 when `add_tracks` is non-empty, or via `patch_deselect_all_tracks` after step 10 when `add_tracks` is empty)
+12. `slot_a_trim_db` (applied last via `patch_slot_a_trim_gains`, using post-rename track names)
 
 **Built-in safety checks in `ptxlib patch`:**
 - Refuses to overwrite the source `.ptx` or any existing output file (unless `--overwrite-derived` is passed for a non-source path).
@@ -32,7 +33,11 @@ All top-level keys are optional; **unknown top-level keys are rejected upfront**
 | `add_tracks[].track_type` | `"Aux"`, `"Vca"`, `"RoutingFolder"`, `"BasicFolder"`, `"Master"`, `"Midi"`, `"Instrument"` |
 | `format` (`add_buses`, `add_tracks`) | `"Mono"`, `"Stereo"`, `"LCR"`, `"Quad"`, `"LCRS"`, `"5.0"`, `"5.1"`, `"7.0"`, `"7.1"`, `"7.1.2"`, `"7.1.4"` (case-insensitive) |
 | `tracks[].height` | `"Micro"` (16 px), `"Mini"` (23), `"Small"` (43), `"Medium"` (97), `"Large"` (192), `"Jumbo"` (300), `"Extreme"` (600), or an `int` pixel height |
-| `tracks[].color` / `color_index` | Pro Tools palette index (`int`, e.g. `0..63`, `0xFFFE` = default/none) or `#RRGGBB` / `(r, g, b)` for `tracks[].color` (`add_tracks[].color_index` requires an `int`) |
+| `add_tracks[].folder_position` | `"start"` (default) or `"end"` — placement inside `parent_folder` when neither `insert_before` nor `insert_after` is given |
+| `add_tracks[].insert_before` / `insert_after` | Anchor track name (mutually exclusive). `insert_after` a folder places immediately **after that folder's entire subtree**; anchoring to a track inside a folder inherits its parent folder automatically. |
+| `tracks[].folder_position` | `"end"` (default) or `"start"` — placement when reparenting via `folder` without `move_before`/`move_after` |
+| `tracks[].move_before` / `move_after` | Anchor track name (mutually exclusive; JSON `null` treated as unset). Moving a folder moves its entire contiguous subtree. |
+| `color` / `color_index` / `color_from_track` | Mutually exclusive (supported on both `add_tracks[]` and `tracks[]`). `color` accepts palette `int` (`0..63`, `0xFFFE` = none), `#RRGGBB`, `[r, g, b]`, or color name (`"orange"`, `"teal"`, ...); `color_from_track` copies the exact `color_index` from an existing or earlier added track. |
 | `window_view.active_window` | `"Edit"`, `"Mix"` |
 | `slot` (`sends`, `inserts`, `source_slot`) | `"A"`..`"J"` (case-insensitive) or `0`..`9` |
 | `sends[].db` | `float` in dB (`-144.0` represents `-inf`, `0.0` = unity, max `+12.0`) |
@@ -60,17 +65,26 @@ All top-level keys are optional; **unknown top-level keys are rejected upfront**
   ],
   "add_tracks": [
     {
+      "track": "PERC",
+      "track_type": "RoutingFolder",
+      "format": "Stereo",
+      "insert_after": "DRUMS",
+      "color": "orange"
+    },
+    {
       "track": "VOX-VCA",
       "track_type": "Vca",
-      "parent_folder": "VOX",
-      "color_index": 35
+      "insert_after": "DRM-VCA",
+      "color_from_track": "VOX"
     },
     {
       "track": "FX-VERB",
       "track_type": "Aux",
       "format": "Stereo",
+      "parent_folder": "FX",
+      "folder_position": "end",
       "output": "MIX-BUS",
-      "color_index": 41
+      "color_from_track": "FX"
     }
   ],
   "tracks": [
@@ -80,12 +94,13 @@ All top-level keys are optional; **unknown top-level keys are rejected upfront**
       "volume_db": 0.0,
       "solo_safe": true,
       "height": "Medium",
-      "color": 34,
+      "color_from_track": "VOX",
       "hidden": false,
       "inactive": false,
       "input": "BUS-VOX-IN",
       "output": "BUS-VOX",
       "folder": "VOX",
+      "move_before": "BGV-1",
       "slot_a_trim_db": 0.0
     }
   ],
@@ -135,12 +150,17 @@ All top-level keys are optional; **unknown top-level keys are rejected upfront**
     },
     { "action": "delete", "name": "GRP-OLD" }
   ],
+  "reorder_tracks": null,
   "remove_tracks": ["UnusedTrack"],
   "cascade_folder_children": false
 }
 ```
 
 ## 4. Operation-Specific Notes
+
+- **Positioning & folder contiguity:** Both `add_tracks` (`insert_before`/`insert_after`) and `tracks` (`folder`/`move_before`/`move_after`) maintain Pro Tools' strict folder-contiguity invariant across `0x2519`, `0x2107`, `0x210C`, `0x2587`, `0x2624`, `0x202B`, and `0x2030`. Specifying conflicting `parent_folder`/`folder` and anchor raises `PtxValidationError`.
+- **Consistent colors:** Always prefer `color_from_track` (or a verified palette `color` matching the session's scheme) on every `add_tracks` entry rather than leaving new tracks at the uncolored default (`0xFFFE`). `color_from_track` can reference an existing track or an earlier entry in the same `add_tracks` list.
+- **`reorder_tracks`:** Optional list of **all** track names in exact desired order (set to `null` or omit when unused). Folder descendants must remain contiguous immediately after their parent folder.
 
 - **`tracks[].input: null`** clears the track input (`No Input`).
 - **`tracks[].slot_a_trim_db`** patches a supported Slot A trim plugin (`Avid Trim`, `DMG Audio TrackControl`, or `Process.Audio Protility`) to the requested gain in dB. If a track is also renamed in the same entry, the post-rename name is targeted automatically.

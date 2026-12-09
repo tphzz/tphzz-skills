@@ -42,13 +42,13 @@ cp -r tphzz-skills/skills/ptx-assistant ~/.claude/skills/ptx-assistant
 
 ```bash
 # Using uv (isolated global CLI, recommended)
-uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
 
 # Using pipx (isolated global CLI)
-pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
 
 # Using plain pip (into active env, or add --user)
-pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.1.0.zip"
+pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
 ```
 
 *(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
