@@ -1,166 +1,130 @@
-# `ptxlib` Python API Reference (v0.2.0)
+# `ptxlib` Python API Reference (v0.3.0)
 
-Verified field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib`.
+Verified namespace layout, field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib 0.3.x`.
 
-## 1. Opening & Inspecting a Session (`PtxSession`)
+## 1. Public Namespaces (`v0.3.0` Package Organization)
+
+`ptxlib 0.3.0` organizes internal implementation into private subpackages (`_core`, `_parsing`, `_patching`, `_writing`). **Always import from the four curated public namespaces only:**
+
+| Namespace | Contents |
+| --- | --- |
+| `ptxlib` | High-level entry points (`PtxSession`, `PtxSessionEditor`, `PtxSessionBuilder`, `PtxSessionSpec`, `PtxPatchBuilder`, `PtxBuffer`), typed domain models, units & exact timecode helpers (`samples_to_timecode_exact`, `timecode_to_samples_exact`, `format_timecode`), routing graph & HTML exporters, plugin decoders (`decode_plugin_insert`, `register_plugin_decoder`, `insert_state_hash`), media/BWF/placeholder helpers (`relink_check`, `get_relink_write_status`, `generate_missing_audio`, `read_bwf_metadata`, `clone_protools_wav`, `write_placeholder_wav`, `write_placeholder_aiff`), and diagnostics (`audit_session`, `diff_ptx_sessions`, `diff_ptx_chunks`, `verify_directory_0002`, `rebuild_directory_0002`). |
+| `ptxlib.constants` | Format lookup tables and palettes (`PT12_COLOR_PALETTE`, `COLOR_NAME_MAP`, `TRACK_FORMAT_MAP`, `TRACK_HEIGHT_MAP`, `TRACK_HEIGHT_PRESET_PX`, `FPS_CODE_MAP`, `FPS_EXACT_RATIOS`, `STOCK_AVID_PLUGINS`, `SLOT_A_TRIM_SPECS`, `VALID_PROTOOLS_SAMPLE_RATES`, `VALID_PROTOOLS_BIT_DEPTHS`). |
+| `ptxlib.patches` | Standalone validated bytes-to-bytes `patch_*` functions (`patch_add_tracks`, `patch_move_track`, `patch_reorder_tracks`, `patch_slot_a_trim_gains`, `patch_import_audio`, `patch_relink_clip`, `patch_add_automation_point`, `patch_clone_insert`, `apply_atomic_ptx_patch`, etc.). *(Prefer `with sess.edit() as ed:` for multi-step edits.)* |
+| `ptxlib.lowlevel` | Binary Z-chunk codecs, crypto (`decrypt_ptx`, `decrypt_pt_legacy`, `encrypt_ptx`), `atomic_write_bytes`, `0x0002` index builders, low-level AAX `0x1038` container readers (`extract_insert_state_containers`, `decode_vc2_xml`, `parse_vc2_xml_params`, `decode_zip_json`, `decode_ffbs_payload`, `decode_insert_parameters`), `PtxBuffer`, and chunk serializers/mutators. |
+
+## 2. Opening & Inspecting a Session (`PtxSession`)
 
 ```python
 from ptxlib import PtxSession
 
-sess = PtxSession.open("MixTemplate.ptx")   # or PtxSession.from_bytes(raw_bytes)
+sess = PtxSession.open("MixTemplate.ptx")                       # PT 10+ (.ptx/.ptxt)
+legacy = PtxSession.open("OldSession.ptf", allow_legacy=True)   # PT 5-9 (.pts/.pt5/.ptf)
+# Also: PtxSession.from_bytes(raw_bytes, allow_legacy=False)
 ```
 
 ### `PtxSession` Attributes
 | Attribute | Type | Notes |
 | --- | --- | --- |
 | `info` | `PtxSessionInfo` | Session metadata (sample rate, bit depth, tempo, timecode, window view) |
-| `tracks` | `list[PtxTrack]` | Ordered tracks (Audio, Aux, RoutingFolder, BasicFolder, Vca, Master, Midi, Instrument, Video) |
-| `signal_paths` | `list[PtxSignalPath]` | All buses and I/O paths (`kind`: `"input" \| "output" \| "bus"`) |
-| `io_paths` | `list[PtxSignalPath]` | Hardware I/O paths (`0x1022`) |
+| `tracks` | `list[PtxTrack]` | Ordered tracks (`Audio`, `Aux`, `RoutingFolder`, `BasicFolder`, `Vca`, `Master`, `Midi`, `Instrument`, `Video`) |
+| `signal_paths` / `io_paths` | `list[PtxSignalPath]` | Buses and hardware I/O paths (`kind`: `"input" \| "output" \| "bus"`) |
 | `groups` | `list[PtxGroup]` | Mix and Edit groups |
 | `plugins` | `list[PtxPluginInfo]` | Session plugin registry |
-| `audio_files` | `list[PtxAudioFile]` | Referenced audio files |
-| `clips` / `fades` / `markers` | `list[...]` | Whole-file clips, fades, memory-location markers |
+| `audio_files` / `clips` / `fades` | `list[...]` | Referenced audio files, whole-file clips, fades |
+| `marker_rulers` / `markers` | `list[PtxMarkerRuler]` / `list[PtxMarker]` | Multi-marker rulers & memory locations |
 | `tempo_events` / `meter_events` / `key_signatures` | `list[...]` | Tempo map, meter map, key signatures |
 | `warnings` | `list[str]` | Non-fatal parser warnings |
 
 ### Key `PtxSession` Methods
-- `track(name_or_index: str | int) -> PtxTrack` (raises `PtxNotFoundError`) / `track_by_name(name: str) -> PtxTrack | None`
-- `iter_tracks(*, track_types: set[str] | None = None, include_hidden: bool = True, include_inactive: bool = True, folder: str | None = None, recursive: bool = False) -> list[PtxTrack]`
+- `track(name_or_index: str | int) -> PtxTrack` / `track_by_name(name: str) -> PtxTrack | None` / `track_by_uuid(uuid_str) -> PtxTrack | None`
+- `iter_tracks(*, track_types=None, include_hidden=True, include_inactive=True, folder=None, recursive=False) -> list[PtxTrack]`
 - `bus(name: str) -> PtxSignalPath` / `signal_path_by_name(name: str) -> PtxSignalPath | None`
-- `group(name: str, kind: str = "edit") -> PtxGroup` / `group_by_name(name: str, kind: str = "edit") -> PtxGroup | None`
-- `groups_for_track(track_or_name, *, active_only: bool = False) -> list[PtxGroup]`
-- `vcas_for_track(track_or_name) -> list[PtxTrack]`
-- `find_inserts(*, plugin_name: str | None = None, manufacturer_4cc: str | None = None, bundle_id: str | None = None, active_only: bool = False, include_bypassed: bool = True) -> list[tuple[PtxTrack, PtxInsert]]`
-- `folder_tree() -> list[PtxFolderNode]` / `routing_matrix() -> dict[str, Any]`
-- `effective_track_volume_db(track_or_name, at_seconds: float = 0.0, *, include_vca: bool = True) -> float | None`
-- `effective_send_volume_db(track_or_name, send_slot: str | int, at_seconds: float = 0.0) -> float | None`
-- `is_track_audible(track_or_name, at_seconds: float = 0.0, *, include_vca: bool = True) -> bool`
-- `resolve_audio_events(track_or_name, *, playlist=None, expand_compounds=True, attach_fades=True, trim_overlaps=False, include_muted=True)`
-- `resolve_midi_events(track_or_name, *, absolute_ticks=True, include_muted=True)`
+- `group(name, kind="edit") -> PtxGroup` / `groups_for_track(track_or_name, *, active_only=False)` / `vcas_for_track(track_or_name) -> list[PtxTrack]`
+- `find_inserts(*, plugin_name=None, manufacturer_4cc=None, bundle_id=None, active_only=False, include_bypassed=True) -> list[tuple[PtxTrack, PtxInsert]]`
+- `marker(name_or_number) -> PtxMarker` / `markers_for_ruler(ruler: str | int) -> list[PtxMarker]`
+- `folder_tree()` / `routing_matrix()` / `io_configuration()` / `effective_track_volume_db(...)` / `effective_send_volume_db(...)` / `is_track_audible(...)`
+- `resolve_audio_events(track_or_name, *, playlist=None, expand_compounds=True, attach_fades=True, trim_overlaps=False, include_muted=True, target_sample_rate=None)`
+- `resolve_midi_events(track_or_name, *, absolute_ticks=True, include_muted=True, expand_compounds=True, max_loop_expansions=1024)`
 - `audit() -> PtxSessionAudit` / `relink_check(search_dir=None, *, search_dirs=(), allow_external_paths=False) -> PtxRelinkReport`
+- `relink_write_status(track, start_sample, *, clip_name=None) -> PtxRelinkWriteStatus`
+- `generate_missing_audio(output_dir=None, *, search_dirs=(), mode="silence", frequency_hz=1000.0, gain_db=-18.0, dry_run=False, overwrite=False) -> PtxGeneratedAudioReport`
 - `routing_graph(*, include_sends=True, include_sidechains=True, include_vcas=False, include_folders=False, include_hardware_outputs=True) -> PtxRoutingGraph`
 - `to_routing_html(*, title=None, include_sends=True, include_sidechains=True, include_vcas=True, include_folders=True, include_hardware_outputs=True, default_view="main", focus_tracks=None) -> str`
-- `to_mermaid(*, direction="LR", group_by_stage=True, include_sends=True, include_sidechains=True, include_vcas=False, include_folders=False, show_bus_labels=False, focus_tracks=None) -> str`
-- `to_graphml(...) -> str` / `to_routing_json(...) -> str` / `to_dict() -> dict[str, Any]` / `to_json(indent=2) -> str`
+- `to_mermaid(...)` / `to_graphml(...)` / `to_routing_json(...)` / `to_dict()` / `to_json(indent=2)`
 - `edit(*, save_to=None, catalog=None, preset_library=None) -> PtxSessionEditor`
 
-## 2. Exact Model Field Reference
+## 3. Exact Model Field Reference
 
-### `PtxSessionInfo`
-`file_path`, `protools_version`, `sample_rate`, `bit_depth`, `audio_format_name` (`"WAV"|"AIFF"`), `is_interleaved`, `tempo_bpm`, `frame_rate_label`, `is_drop_frame`, `start_timecode`, `session_length_timecode`, `main_counter_format`, `edit_mode`, `edit_tool`, `loop_playback`, `record_mode`, `conductor_enabled`, `active_window` (`"Edit"|"Mix"|""`), `edit_scroll_y`
+- **`PtxSessionInfo`:** `file_path`, `protools_version`, `sample_rate`, `bit_depth`, `audio_format_name` (`"WAV"|"AIFF"`), `is_interleaved`, `tempo_bpm`, `frame_rate_label`, `is_drop_frame`, `start_timecode`, `session_length_timecode`, `main_counter_format`, `edit_mode`, `edit_tool`, `loop_playback`, `record_mode`, `conductor_enabled`, `active_window` (`"Edit"|"Mix"|""`), `edit_scroll_y`
+- **`PtxTrack`:**
+  - Identity/layout: `index`, `name`, `uuid_hex`, `track_type`, `format`, `channel_count`, `is_folder`, `is_folder_open`, `parent_folder_name`, `parent_folder_uuid`, `child_track_names`, `timebase`, `comment`
+  - Appearance/state: `color_index`, `color_rgb` (`(r,g,b) | None`), `track_height_px`, `track_height_name`, `is_hidden`, `is_inactive`, `is_selected`
+  - Routing: `input_path`, `main_output`, `additional_outputs`, `is_output_active` *(each ref is `PtxSignalPathRef` with `.name`, `.kind`, `.uuid_hex`)*
+  - Mixer: `volume_db` (`<= -140.0` = `-inf`), `pan_left` (`-100..+100`), `pan_right` (`-100..+100`), `lfe_db`, `is_muted`, `is_soloed`, `is_solo_safe`, `is_record_enabled`, `is_input_monitor`, `automation_mode`, `user_delay_samples`
+  - Inserts/sends/groups/VCAs: `inserts`, `sends`, `slot_a_trim` (`SlotATrimInfo | None`), `groups`, `vca_group_name`, `vca_controlled_tracks`
+  - Media/automation: `clips`, `fade_placements`, `midi_clips`, `alternate_playlists`, `volume_automation`, `mute_automation`, `pan_left_automation`, `pan_right_automation`
+- **`PtxInsert`:** `slot` (`"A".."J"`), `slot_index` (`0..9`), `plugin_name`, `bundle_id`, `fourcc`, `is_active`, `is_bypassed`, `sidechain` (`PtxSignalPathRef | None`), `state` (`PtxPluginState | None` with `.subchunks`, `.subchunk(fourcc)`, `.controls`, `.raw_bytes`), `multi_mono`, `settings_index`, `settings_file`
+- **`PtxSend`:** `slot`, `slot_index`, `destination` (`PtxSignalPathRef`), `volume_db`, `is_muted`, `is_pre_fader`, `is_active`, `pan_left`, `pan_right`, `follow_main_pan`
+- **`PtxGroup`:** `index`, `name`, `kind` (`"edit"|"mix"`), `group_type` (`"Edit"|"Mix"|"Mix/Edit"`), `id_letter`, `is_edit_active`, `is_mix_active`, `color_index`, `vca_track_name`, `member_names`, `attributes`
+- **`PtxMarker` & `PtxMarkerRuler`:** `PtxMarker` has `number`, `name`, `start_sample`, `end_sample`, `start_seconds`, `location`, `track_name`, `ruler_id`, `ruler_name`, `comments`, `color_index`, `color_rgb`; `PtxMarkerRuler` has `ruler_id`, `name`, `is_populated`
+- **`PtxRoutingGraph`:** `session_name`, `sample_rate`, `nodes` (`PtxRoutingNode`), `edges` (`PtxRoutingEdge`: `source_id`, `target_id`, `kind`, `bus_name`, `slot`, `volume_db`, `is_pre_fader`, `is_muted`, `is_active`, `plugin_name`), `orphan_buses`, `stage_order`
+- **`PtxSessionAudit`:** `automated_volume_tracks`, `automated_pan_tracks`, `automated_mute_tracks`, `automated_send_tracks`, `automated_plugin_tracks`, `dynamic_clip_gain_tracks`, `warped_tracks`, `ara_tracks`, `muted_clip_count`, `compound_clip_count`, `alternate_playlist_tracks`, `external_audio_files`, `unused_audio_files`, `has_tempo_changes`, `has_meter_changes`, `parser_warnings`
+- **`PtxDirectoryCheckResult`:** `is_valid`, `is_exact`, `stored_entry_count`, `rebuilt_entry_count`, `differences`
+- **`PtxRelinkReport` / `PtxRelinkWriteStatus` / `PtxGeneratedAudioReport`:**
+  - `PtxRelinkReport`: `ok`, `checked_files`, `matched_files`, `issues` (`PtxRelinkIssue`: `filename`, `kind`, `detail`)
+  - `PtxRelinkWriteStatus`: `supported`, `code`, `reason`, `track_name`, `clip_index`, `audio_file_index`
+  - `PtxGeneratedAudioReport`: `output_dir`, `created_files`, `skipped_existing`, `skipped_unsupported`, `dry_run`
 
-### `PtxTrack`
-- **Identity & layout:** `index: int`, `name: str`, `uuid_hex: str`, `track_type: str` (`"Audio"`, `"Aux"`, `"RoutingFolder"`, `"BasicFolder"`, `"Vca"`, `"Master"`, `"Midi"`, `"Instrument"`, `"Video"`), `format: str` (`"Mono"`, `"Stereo"`, `"5.1"`, ...), `channel_count: int`, `is_folder: bool`, `is_folder_open: bool`, `parent_folder_name: str`, `parent_folder_uuid: str`, `child_track_names: list[str]`, `timebase: str`, `comment: str`
-- **Appearance & state:** `color_index: int`, `color_rgb: tuple[int, int, int] | None`, `track_height_px: int | None`, `track_height_name: str`, `is_hidden: bool`, `is_inactive: bool`, `is_selected: bool`
-- **Routing:** `input_path: PtxSignalPathRef | None`, `main_output: PtxSignalPathRef | None`, `additional_outputs: list[PtxSignalPathRef]`, `is_output_active: bool` *(use `.name` on `PtxSignalPathRef`)*
-- **Mixer:** `volume_db: float | None` (`<= -140.0` = `-inf`), `pan_left: int | None` (`-100..+100`), `pan_right: int | None` (`-100..+100`), `lfe_db: float | None`, `is_muted: bool`, `is_soloed: bool`, `is_solo_safe: bool`, `is_record_enabled: bool`, `is_input_monitor: bool`, `automation_mode: str`, `user_delay_samples: int`
-- **Inserts, sends, groups, VCAs:** `inserts: list[PtxInsert]`, `sends: list[PtxSend]`, `slot_a_trim: SlotATrimInfo | None`, `groups: list[str]`, `vca_group_name: str | None`, `vca_controlled_tracks: list[str]`
-- **Clips & automation:** `clips: list[PtxClipPlacement]`, `fade_placements`, `midi_clips`, `alternate_playlists`, `volume_automation`, `mute_automation`, `pan_left_automation`, `pan_right_automation`
+## 4. Single-Pass Fluent Editing (`PtxSessionEditor`, `TrackEditor`, `ClipEditor`)
 
-### `PtxSignalPathRef` & `PtxSignalPath`
-- `PtxSignalPathRef`: `name: str`, `kind: str` (`"input"|"output"|"bus"`), `uuid_hex: str`, `ptsl_index: int | None`
-- `PtxSignalPath`: `index: int`, `name: str`, `kind: str`, `is_stereo: bool`, `channel_count: int`, `uuid_hex: str`, `is_active: bool`, `is_subpath: bool`, `parent_name: str`, `subpaths: list[str]`, `mapped_to_output: bool`, `output_mappings: list[str]`
+In `v0.3.0`, `PtxSessionEditor` has **full write parity**—you can add all 8 track types, create buses, position/reorder tracks, clone inserts, import/relink audio, edit clips/automation/markers, and set Slot A trim all inside a single `with sess.edit() as ed:` transaction.
 
-### `PtxInsert`, `PtxPluginState`, `PtxPluginStateChunk`, `SlotATrimInfo`
-- `PtxInsert`: `slot: str` (`"A".."J"`), `slot_index: int` (`0..9`), `plugin_index: int | None`, `plugin_name: str`, `bundle_id: str`, `fourcc: str`, `is_active: bool`, `is_bypassed: bool`, `sidechain: PtxSignalPathRef | None`, `state: PtxPluginState | None`, `automation: list`, `multi_mono: bool`, `settings_index: int | None`, `settings_file: str`
-- `PtxPluginState`: `manufacturer_4cc: str`, `product_4cc: str`, `plugin_type_4cc: str`, `state_type_4cc: str`, `state_label: str`, `payload_size: int`, `payload_b64: str`, `controls: dict[str, int | float]`, `subchunks: list[PtxPluginStateChunk]`, property `raw_bytes: bytes`, method `subchunk(chunk_type_4cc: str) -> PtxPluginStateChunk | None`
-- `PtxPluginStateChunk`: `chunk_type_4cc: str`, `label: str`, `flags: int`, `payload_size: int`, `payload_b64: str`, property `raw_bytes: bytes`
-- `SlotATrimInfo`: `plugin_id: str`, `plugin_name: str`, `gain_db: float`, `min_db: float`, `max_db: float`, `is_active: bool`, `is_bypassed: bool`, `is_clean_donor: bool`
+### `PtxSessionEditor`
+- **Track creation (all return `TrackEditor`):**
+  - `ed.add_track(name, *, track_type="Audio", format=None, channels=None, output=None, folder=None, before=None, after=None, at_index=None, folder_position="end", color=None, is_folder_open=True)`
+  - Convenience wrappers: `add_audio_track(...)`, `add_aux_track(...)`, `add_routing_folder(...)`, `add_basic_folder(...)`, `add_vca_track(...)`, `add_master_track(...)`, `add_midi_track(...)`, `add_instrument_track(...)`
+- **Track access, positioning & removal:**
+  - `ed.track(name_or_index) -> TrackEditor`
+  - `ed.move_track(track, *, before=None, after=None, folder=UNSET, folder_position="end") -> Self`
+  - `ed.reorder_tracks(ordered_tracks) -> Self` *(full session bijection enforcing folder contiguity)*
+  - `ed.remove_tracks(tracks, *, cascade_folder_children=False) -> Self`
+  - `ed.deselect_all_tracks() -> Self`
+- **Buses, groups, markers, clips & timing:**
+  - `ed.add_bus(name, *, format="Stereo", create_subpaths=True) -> BusHandle` / `ed.rename_bus(old_name, new_name)`
+  - `ed.add_group(name, tracks, *, group_type="Mix/Edit", vca=None, active=True, attributes=None)` / `ed.modify_group(name, *, new_name=None, tracks=None, add_tracks=None, remove_tracks=None, vca=UNSET, group_type=None, active=None)` / `ed.delete_group(name)`
+  - `ed.add_marker(name, *, at, comment="", color=None, ruler=0)` / `ed.delete_marker(number_or_name)`
+  - `ed.create_subclip(source_clip, new_name, *, source_offset=0, length, sync_point=0)` / `ed.rename_clips(renames)`
+  - `ed.set_tempo(...)` / `ed.set_meter(...)` / `ed.set_key_signature(...)` / `ed.set_timecode(fps=..., pull=...)` / `ed.set_transport(...)` / `ed.set_window_view(active_window=..., edit_scroll_y=...)` / `ed.set_session_settings(...)`
+- **Output:** `ed.to_bytes() -> bytes` / `ed.save(output_path) -> PtxPatchResult` *(never pass the source path!)*
 
-### `PtxSend` & `PtxGroup`
-- `PtxSend`: `slot: str`, `slot_index: int`, `destination: PtxSignalPathRef`, `volume_db: float | None`, `is_muted: bool`, `is_pre_fader: bool`, `is_active: bool`, `pan_left: int | None`, `pan_right: int | None`, `lfe_db: float | None`, `follow_main_pan: bool`
-- `PtxGroup`: `index: int`, `name: str`, `kind: str` (`"edit"|"mix"`), `group_type: str` (`"Edit"|"Mix"|"Mix/Edit"`), `id_number: int`, `id_letter: str`, `is_edit_active: bool`, `is_mix_active: bool`, `color_index: int`, `vca_track_index: int | None`, `vca_track_name: str | None`, `member_indices: list[int]`, `member_names: list[str]`, `follow_globals: bool`, `attributes: PtxGroupAttributes | None`
+### `TrackEditor` & `ClipEditor`
+- **Mixer & appearance:** `rename(new_name)`, `set_volume(db)`, `set_pan(left, right=None, *, overwrite_automation=False)`, `set_mute(bool)`, `set_solo(bool)`, `set_solo_safe(bool)`, `set_hidden(bool)`, `set_inactive(bool)`, `set_height(height)`, `set_color(color)`, `set_timebase(timebase)`, `set_user_delay(samples)`
+- **Routing, folders & positioning:** `set_input(bus)`, `clear_input()`, `set_output(bus, *, additional=None)`, `set_folder(folder)`, `set_folder_open(bool)`, `move_before(anchor)`, `move_after(anchor)`
+- **Sends & inserts:** `set_send(slot, bus=None, *, db=None, pre_fader=None, muted=None, inactive=None, pan_left=None, pan_right=None, overwrite_automation=False)`, `clear_send(slot)`, `set_insert(slot, plugin, *, preset=None, params=None, gain_db=None, sidechain_bus=None, multi_mono=False, bypassed=False, active=True)`, `set_insert_param(slot, param_name, value)`, `set_insert_state(slot, *, bypassed=None, active=None)`, `set_insert_sidechain(slot, sidechain_bus)`, `clone_insert_from(slot, source_track, source_slot, *, source_session=None, copy_sidechain=True, sidechain_bus=None, copy_automation=False, active=None, bypassed=None)`, `remove_insert(slot)`, `set_slot_a_trim(gain_db, *, activate_if_inactive=True, unbypass_if_bypassed=False, allow_auto_insert=True, preferred_plugin_id="auto", allow_donorless_synthesis=False)`
+- **Media, playlists & automation:** `import_audio(audio_path, *, at=0, clip_name=None, source_offset=0, length=None, spot_to_bwf=False, session_dir=None)`, `add_playlist(playlist_name)`, `add_crossfade(*, at, length, pre_length=None, link="equal_power")`, `add_volume_node(at, db, *, timebase=None)`, `create_empty_clip_group(name, *, start, end)`, `group_clips(*, start, end, name)`, `dissolve_clip_group(name_or_start)`, `automate_volume/mute/pan/send/plugin(..., merge=False)`
+- **`ClipEditor` (`tr.clip_at(position)`):** `set_gain(gain_db)`, `automate_gain(points, *, timebase="Samples", merge=False)`, `set_mute`, `set_color`, `set_loop`, `set_fade_in`, `set_fade_out`, `split(at)`, `split_with_crossfade(at, *, length, pre_length=None, link="equal_power")`, `keep_regions(regions, *, names=None)`, `relink_to(*, source_audio_path, new_audio_path, ...)`, `move_to`, `trim`, `duplicate_to`, `delete`
 
-### `PtxRoutingGraph`, `PtxSessionAudit`, `PtxSessionDiff`, `PtxDirectoryCheckResult`
-- `PtxRoutingGraph`: `session_name: str`, `sample_rate: int | None`, `nodes: tuple[PtxRoutingNode, ...]`, `edges: tuple[PtxRoutingEdge, ...]`, `orphan_buses: tuple[str, ...]`, `stage_order: tuple[int, ...]`
-  - `PtxRoutingNode`: `node_id`, `name`, `track_index`, `track_type`, `role`, `format`, `channel_count`, `parent_folder`, `stage_depth`, `volume_db`, `is_muted`, `is_inactive`, `is_solo_safe`, `color_index`, `color_rgb`, `insert_count`, `send_count`
-  - `PtxRoutingEdge`: `source_id`, `target_id`, `kind` (`"main"|"send"|"sidechain"|"vca"|"folder"`), `bus_name`, `slot`, `volume_db`, `is_pre_fader`, `is_muted`, `is_active`, `plugin_name`
-- `PtxSessionAudit` (returned by `sess.audit()` or `audit_session(sess)`): `automated_volume_tracks`, `automated_pan_tracks`, `automated_mute_tracks`, `automated_send_tracks`, `automated_plugin_tracks`, `dynamic_clip_gain_tracks`, `warped_tracks`, `ara_tracks`, `muted_clip_count`, `compound_clip_count`, `alternate_playlist_tracks`, `external_audio_files`, `unused_audio_files`, `has_tempo_changes`, `has_unparsed_tempo_ramps`, `has_meter_changes`, `parser_warnings`
-- `PtxSessionDiff` (returned by `diff_ptx_sessions(sess_a, sess_b)`): `is_equal`, `info_changes`, `added_tracks`, `removed_tracks`, `changed_tracks`, `added_buses`, `removed_buses`, `added_markers`, `removed_markers`, `tempo_changed`, `meter_changed`, `key_signatures_changed`
-- `PtxDirectoryCheckResult` (returned by `verify_directory_0002(path_or_bytes)`): `is_valid: bool`, `is_exact: bool`, `stored_entry_count: int`, `rebuilt_entry_count: int`, `differences: tuple[str, ...]`
-- `PtxChunkDiff` (returned by `diff_ptx_chunks(raw_a, raw_b)`): `tag: int`, `status: "added"|"removed"|"modified"`, `before_size: int`, `after_size: int`, `delta_bytes: int`
+### Synthesis & Bundles (`PtxSessionBuilder`)
+- Build fresh sessions programmatically (`PtxSessionBuilder(sample_rate=48000, bit_depth=24, tempo=120.0)`) or round-trip declarative specs via `PtxSessionBuilder.from_spec(spec)` / `builder.to_spec()`.
+- Export a self-contained session folder (`<dir>/<name>.ptx` + `Audio Files/`): `builder.save_bundle(output_dir, *, session_name=None, copy_audio=True)`.
 
-## 3. Fluent Editing (`PtxSessionEditor`, `TrackEditor`, `ClipEditor`)
+## 5. AAX `0x1038` Plugin State Decoders
 
-### `PtxSessionEditor` (from `with sess.edit() as ed:`)
-- `ed.track(name_or_index: str | int) -> TrackEditor`
-- `ed.add_bus(name: str, *, format: str = "Stereo", create_subpaths: bool = True) -> BusHandle`
-- `ed.rename_bus(old_name: str, new_name: str) -> Self`
-- `ed.add_group(name: str, tracks: Sequence[TrackEditor | TrackRef], *, group_type: str = "Mix/Edit", vca: TrackEditor | TrackRef | None = None, active: bool = True, attributes: PtxGroupAttributes | None = None) -> Self`
-- `ed.modify_group(name: str, *, new_name=None, tracks=None, add_tracks=None, remove_tracks=None, vca=UNSET, group_type=None, active=None) -> Self`
-- `ed.delete_group(name: str) -> Self`
-- `ed.move_track(track, *, before=None, after=None, folder=UNSET, folder_position="end") -> Self` *(moves folder subtrees together; updates both linear order and `0x210C`)*
-- `ed.reorder_tracks(ordered_tracks: Sequence[TrackEditor | TrackRef]) -> Self` *(full session bijection enforcing folder contiguity)*
-- `ed.remove_tracks(tracks: Sequence[TrackEditor | TrackRef], *, cascade_folder_children: bool = False) -> Self`
-- `ed.deselect_all_tracks() -> Self`
-- `ed.set_window_view(*, active_window: str | None = None, edit_scroll_y: int | None = None) -> Self`
-- `ed.set_tempo(tempo: float | Sequence, *, conductor: bool | None = None) -> Self`
-- `ed.set_meter(numerator: int, denominator: int) -> Self` / `ed.set_key_signature(key, *, bar: int = 1) -> Self`
-- `ed.add_marker(name: str, *, at: TimeSpec, comment: str = "", color=None) -> Self` / `ed.delete_marker(number_or_name) -> Self`
-- `ed.set_session_settings(*, sample_rate=None, bit_depth=None, audio_format=None, is_interleaved=None, fps_code=None, edit_mode=None, edit_tool=None, loop_playback=None, record_mode=None, ...) -> Self`
-- `ed.to_bytes() -> bytes` / `ed.save(output_path: str | Path) -> PtxPatchResult` *(never pass the source path!)*
-
-### `TrackEditor` (from `ed.track(...)`)
-- `rename(new_name: str)`, `set_volume(db: float)`, `set_pan(left: int, right: int | None = None, *, overwrite_automation: bool = False)` *(integer `-100..+100`)*
-- `set_mute(muted=True)`, `set_solo(soloed=True)`, `set_solo_safe(solo_safe=True)`
-- `set_hidden(hidden=True)`, `set_inactive(inactive=True)`, `set_height(height: str | int)`, `set_color(color: int | str | tuple[int,int,int])`
-- `set_input(bus: BusHandle | str | None)`, `clear_input()`, `set_output(bus: BusHandle | str | None, *, additional=None)`
-- `set_folder(folder: TrackEditor | str | None)`, `set_folder_open(is_open=True)`, `move_before(anchor)`, `move_after(anchor)`, `set_timebase(timebase: str)`, `set_user_delay(samples: int)`
-- `set_send(slot: str | int, bus=None, *, db=None, pre_fader=None, muted=None, inactive=None, pan_left=None, pan_right=None, overwrite_automation=False)`, `clear_send(slot)`
-- `set_insert(slot, plugin, *, preset=None, params=None, gain_db=None, sidechain_bus=None, multi_mono=False, bypassed=False, active=True)`
-- `set_insert_param(slot, param_name: str, value)`, `set_insert_state(slot, *, bypassed=None, active=None)`, `set_insert_sidechain(slot, sidechain_bus)`, `remove_insert(slot)`
-- `clone_insert_from(slot, source_track, source_slot, *, source_session=None, copy_sidechain=True, sidechain_bus=None, copy_automation=False, active=None, bypassed=None)`
-- `automate_volume(points, *, timebase=None)` / `automate_mute(points)` / `automate_pan(points, *, right=False)` / `automate_send(slot, parameter, points)` / `automate_plugin(slot, param_id, points)`
-- `clip_at(position) -> ClipEditor` (`set_gain`, `automate_gain`, `set_mute`, `set_color`, `set_loop`, `set_fade_in`, `set_fade_out`, `split`, `move_to`, `trim`, `duplicate_to`, `delete`)
-
-### Adding New Non-Audio Tracks with Exact Positioning (`build_offline_ptx_bytes`)
-`PtxSessionEditor` edits/moves existing tracks; to **add** Aux, VCA, RoutingFolder, BasicFolder, Master, Midi, or Instrument tracks at exact positions, use `build_offline_ptx_bytes` with `insert_before`, `insert_after`, or `parent_folder_name` + `folder_position` (`"start"` | `"end"`):
-```python
-from ptxlib import OfflineNonAudioTrackRequest, OfflinePtxWriteRequest, build_offline_ptx_bytes
-
-req = OfflinePtxWriteRequest(
-    sample_rate=sess.info.sample_rate or 48000,
-    bit_depth=sess.info.bit_depth or 24,
-    extra_tracks=(
-        OfflineNonAudioTrackRequest(
-            track_name="PERC", track_type="RoutingFolder", track_format="Stereo",
-            insert_after="DRUMS", color_index=sess.track("DRUMS").color_index,
-        ),
-        OfflineNonAudioTrackRequest(
-            track_name="VOX-VCA", track_type="Vca",
-            insert_after="DRM-VCA", color_index=sess.track("VOX").color_index,
-        ),
-        OfflineNonAudioTrackRequest(
-            track_name="FX-VERB", track_type="Aux", track_format="Stereo",
-            parent_folder_name="FX", folder_position="end",
-            output_bus_name="MIX-BUS", color_index=sess.track("FX").color_index,
-        ),
-    ),
-    deselect_all_tracks=True,
-)
-new_raw, _write_result = build_offline_ptx_bytes(src_path.read_bytes(), req)
-```
-Standalone buffer/bytes helpers are also exported: `patch_move_track(raw, track_ref, *, before=None, after=None, folder=UNSET, folder_position="end")` and `patch_reorder_tracks(raw, ordered_track_refs)`.
-
-## 4. AAX `0x1038` Plugin State Decoders
-
-`decode_plugin_insert(ins: PtxInsert) -> dict[str, Any]` returns one of these shapes:
+`decode_plugin_insert(ins: PtxInsert) -> dict[str, Any]` (in `ptxlib`) returns one of:
 - **FabFilter Pro-Q 4 (`"decoder": "proq4"`):** `preset`, `instance_name`, `active_band_count`, `bands` (`[{band, enabled, freq_hz, gain_db, q_norm, shape, slope, placement, dynamic_range_db, ext_sidechain}]`)
-- **SSL 4K E (`"decoder": "ssl_4ke"`):** `preset`, `key_params` (25 key console params), `all_params` (`dict[str, str]`)
-- **SSL Native Bus Compressor 2 (`"decoder": "ssl_bc2"`):** `preset`, `params` (all params plus `Attack_label`, `Release_label`, `Ratio_label`)
+- **SSL 4K E (`"decoder": "ssl_4ke"`):** `preset`, `key_params`, `all_params`
+- **SSL Native Bus Compressor 2 (`"decoder": "ssl_bc2"`):** `preset`, `params` (includes `Attack_label`, `Release_label`, `Ratio_label`)
 - **DMG Audio TrackLimit (`"decoder": "tracklimit"`):** `ceiling_db`, `parameters`, `controls`
-- **Generic fallback (`"decoder": "generic"`):** `stock_parameters`, `subchunks` (`[{fourcc, label, size}]`), `control_count`, `vc2_params`, `zip_json`, `ffbs_floats`
+- **Generic fallback (`"decoder": "generic"`):** `stock_parameters`, `subchunks`, `control_count`, `vc2_params`, `zip_json`, `ffbs_floats`
 
 Supporting helpers:
-- `insert_state_hash(ins, *, length=8) -> str` (SHA-256 across all `0x1038` subchunks, or `"none"`)
-- `extract_insert_state_containers(ins)` → dict with keys `subchunks`, `controls`, `vc2_xml`, `vc2_params`, `zip_json`, `ffbs`
-- Low-level decoders: `decode_vc2_xml(raw)`, `parse_vc2_xml_params(raw)`, `decode_zip_json(raw)`, `decode_ffbs_payload(raw)` (`.version`, `.floats`, `.trailer`), `decode_insert_parameters(ins)`
-- Custom runtime registry: `register_plugin_decoder(plugin_name, fn)`, `unregister_plugin_decoder(plugin_name)`, `list_registered_plugin_decoders()`
+- Top-level `ptxlib`: `insert_state_hash(ins, *, length=8)`, `register_plugin_decoder(name, fn)`, `unregister_plugin_decoder(name)`, `list_registered_plugin_decoders()`
+- Low-level `ptxlib.lowlevel`: `extract_insert_state_containers(ins)`, `decode_vc2_xml(raw)`, `parse_vc2_xml_params(raw)`, `decode_zip_json(raw)`, `decode_ffbs_payload(raw)`, `decode_insert_parameters(ins)`
 
-## 5. Copy-Pasteable Patterns
+## 6. Copy-Pasteable Patterns
 
-### Pattern A: Quick Routing, Solo Safe, Pan & VCA Nesting Inspection
+### Pattern A: Routing, Solo Safe, Pan & VCA Nesting Inspection
 ```python
 from ptxlib import PtxSession
 
@@ -170,7 +134,6 @@ print("Orphan buses:", graph.orphan_buses)
 
 for t in sess.tracks:
     out = t.main_output.name if t.main_output else "-"
-    inp = t.input_path.name if t.input_path else "-"
     vcas = [v.name for v in sess.vcas_for_track(t)]
     if len(vcas) > 1:
         print(f"MULTI-VCA: {t.name} controlled by {vcas}")
@@ -180,12 +143,13 @@ for t in sess.tracks:
         print(f"NON-WIDE STEREO PAN: {t.name} pan=({t.pan_left}, {t.pan_right})")
 ```
 
-### Pattern B: Safe Programmatic Patch (Immutable Source + Full Verification)
+### Pattern B: Safe Single-Pass Programmatic Patch (Immutable Source + Full Verification)
 ```python
 from collections import Counter
 import hashlib
 from pathlib import Path
-from ptxlib import PtxSession, atomic_write_bytes, verify_directory_0002
+from ptxlib import PtxSession, verify_directory_0002
+from ptxlib.lowlevel import atomic_write_bytes
 
 src = Path("Template.ptx")
 dst = src.with_name(f"{src.stem}_updated{src.suffix}")
@@ -196,7 +160,12 @@ sess = PtxSession.open(src)
 orig_warnings = list(sess.warnings)
 
 with sess.edit() as ed:
-    ed.track("MIX-BUS").set_solo_safe(True).set_pan(-100, 100)
+    bus = ed.add_bus("BUS-PERC", format="Stereo")
+    perc = ed.add_routing_folder(
+        "PERC", format="Stereo", after="DRUMS", output=bus, color=sess.track("DRUMS").color_index,
+    )
+    perc.set_solo_safe(True)
+    ed.track("MIX-BUS").set_slot_a_trim(-1.0)
     patched = ed.to_bytes()
 
 chk = verify_directory_0002(patched)
@@ -211,7 +180,8 @@ print(f"Wrote {dst} (source sha256={before_sha[:12]} unchanged)")
 
 ### Pattern C: Registering a Custom Plugin State Decoder
 ```python
-from ptxlib import PtxInsert, decode_vc2_xml, register_plugin_decoder
+from ptxlib import PtxInsert, register_plugin_decoder
+from ptxlib.lowlevel import decode_vc2_xml
 
 def decode_my_plugin(ins: PtxInsert) -> dict[str, object]:
     sc = ins.state.subchunk("juce") if ins.state else None

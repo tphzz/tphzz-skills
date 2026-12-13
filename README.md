@@ -6,7 +6,7 @@ A collection of portable AI coding-agent skills following the [Agent Skills](htt
 
 | Skill | Description | Dependencies |
 | --- | --- | --- |
-| [`ptx-assistant`](./skills/ptx-assistant/SKILL.md) | Inspect, visualize routing graphs, decode embedded AAX plugin states, diff revisions, review session/template architecture, and safely patch Pro Tools `.ptx` / `.ptxt` files offline. | [`ptxlib`](https://github.com/tphzz/ptxlib) (Python >= 3.11, zero third-party deps) |
+| [`ptx-assistant`](./skills/ptx-assistant/SKILL.md) | Inspect, visualize interactive HTML signal flow graphs, decode embedded AAX plugin states, diff revisions, relink/synthesize placeholder audio, review session/template architecture, and safely patch Pro Tools `.ptx` / `.ptxt` (plus legacy `.pts` / `.ptf`) files offline. | [`ptxlib`](https://github.com/tphzz/ptxlib) `>= 0.3.0` (Python >= 3.11, zero third-party deps) |
 
 ## Installation
 
@@ -42,13 +42,13 @@ cp -r tphzz-skills/skills/ptx-assistant ~/.claude/skills/ptx-assistant
 
 ```bash
 # Using uv (isolated global CLI, recommended)
-uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
+uv tool install "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.3.0.zip"
 
 # Using pipx (isolated global CLI)
-pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
+pipx install "https://github.com/tphzz/ptxlib/archive/refs/tags/v0.3.0.zip"
 
 # Using plain pip (into active env, or add --user)
-pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.2.0.zip"
+pip install --user "ptxlib @ https://github.com/tphzz/ptxlib/archive/refs/tags/v0.3.0.zip"
 ```
 
 *(If `uv` notes that its tool bin directory is not on your `PATH`, run `uv tool update-shell` once and reopen your terminal.)*
