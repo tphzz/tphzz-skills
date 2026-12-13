@@ -115,4 +115,4 @@ ptxlib gen-missing <session>.ptx [--out-dir DIR] [--mode silence] [--dry-run] [-
 ### F. On-Demand Consistency Audit
 Only when the user explicitly asks for an audit ("audit", "check consistency", "validate rules"):
 1. Run `sess.audit()`, inspect routing/orphan buses/VCA chains/Solo Safe/sends (Pattern A in [references/python-api.md](./references/python-api.md)), and run `ptxlib plugins <session>.ptx --diffs-only`.
-2. If the user's current workspace defines custom local rule profiles or helper scripts, honor them; otherwise group findings by severity (`ERROR` / `WARNING` / `INFO`) and discuss which items to fix versus accept.
+2. Group findings by severity (`ERROR` / `WARNING` / `INFO`) and discuss with the user which items to fix versus accept.
