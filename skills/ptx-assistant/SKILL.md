@@ -38,8 +38,8 @@ All subcommands preserve source files untouched (`patch` and `decrypt` refuse to
 
 ```bash
 # 1. Session metadata, track/insert/send/group counts & 0x0002 validity
-#    --json keys: file, sha256, protools_version, sample_rate, bit_depth, tempo_bpm,
-#                 tracks, track_types, inserts, sends, groups, signal_paths,
+#    --json keys: file, sha256, protools_version, sample_rate, bit_depth, pan_depth_db,
+#                 tempo_bpm, tracks, track_types, inserts, sends, groups, signal_paths,
 #                 directory_0002_valid, warnings
 ptxlib info <session>.ptx [--json]
 

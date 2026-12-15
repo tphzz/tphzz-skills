@@ -1,4 +1,4 @@
-# `ptxlib` Python API Reference (v0.3.0)
+# `ptxlib` Python API Reference (v0.3.1)
 
 Verified namespace layout, field names, method signatures, decoder output schemas, and copy-pasteable patterns for `ptxlib 0.3.x`.
 
@@ -9,7 +9,7 @@ Verified namespace layout, field names, method signatures, decoder output schema
 | Namespace | Contents |
 | --- | --- |
 | `ptxlib` | High-level entry points (`PtxSession`, `PtxSessionEditor`, `PtxSessionBuilder`, `PtxSessionSpec`, `PtxPatchBuilder`, `PtxBuffer`), typed domain models, units & exact timecode helpers (`samples_to_timecode_exact`, `timecode_to_samples_exact`, `format_timecode`), routing graph & HTML exporters, plugin decoders (`decode_plugin_insert`, `register_plugin_decoder`, `insert_state_hash`), media/BWF/placeholder helpers (`relink_check`, `get_relink_write_status`, `generate_missing_audio`, `read_bwf_metadata`, `clone_protools_wav`, `write_placeholder_wav`, `write_placeholder_aiff`), and diagnostics (`audit_session`, `diff_ptx_sessions`, `diff_ptx_chunks`, `verify_directory_0002`, `rebuild_directory_0002`). |
-| `ptxlib.constants` | Format lookup tables and palettes (`PT12_COLOR_PALETTE`, `COLOR_NAME_MAP`, `TRACK_FORMAT_MAP`, `TRACK_HEIGHT_MAP`, `TRACK_HEIGHT_PRESET_PX`, `FPS_CODE_MAP`, `FPS_EXACT_RATIOS`, `STOCK_AVID_PLUGINS`, `SLOT_A_TRIM_SPECS`, `VALID_PROTOOLS_SAMPLE_RATES`, `VALID_PROTOOLS_BIT_DEPTHS`). |
+| `ptxlib.constants` | Format lookup tables and palettes (`PT12_COLOR_PALETTE`, `COLOR_NAME_MAP`, `TRACK_FORMAT_MAP`, `TRACK_HEIGHT_MAP`, `TRACK_HEIGHT_PRESET_PX`, `FPS_CODE_MAP`, `FPS_EXACT_RATIOS`, `PAN_DEPTH_CODE_MAP`, `PAN_DEPTH_DB_TO_CODE`, `VALID_PROTOOLS_PAN_DEPTHS`, `STOCK_AVID_PLUGINS`, `SLOT_A_TRIM_SPECS`, `VALID_PROTOOLS_SAMPLE_RATES`, `VALID_PROTOOLS_BIT_DEPTHS`). |
 | `ptxlib.patches` | Standalone validated bytes-to-bytes `patch_*` functions (`patch_add_tracks`, `patch_move_track`, `patch_reorder_tracks`, `patch_slot_a_trim_gains`, `patch_import_audio`, `patch_relink_clip`, `patch_add_automation_point`, `patch_clone_insert`, `apply_atomic_ptx_patch`, etc.). *(Prefer `with sess.edit() as ed:` for multi-step edits.)* |
 | `ptxlib.lowlevel` | Binary Z-chunk codecs, crypto (`decrypt_ptx`, `decrypt_pt_legacy`, `encrypt_ptx`), `atomic_write_bytes`, `0x0002` index builders, low-level AAX `0x1038` container readers (`extract_insert_state_containers`, `decode_vc2_xml`, `parse_vc2_xml_params`, `decode_zip_json`, `decode_ffbs_payload`, `decode_insert_parameters`), `PtxBuffer`, and chunk serializers/mutators. |
 
@@ -56,7 +56,7 @@ legacy = PtxSession.open("OldSession.ptf", allow_legacy=True)   # PT 5-9 (.pts/.
 
 ## 3. Exact Model Field Reference
 
-- **`PtxSessionInfo`:** `file_path`, `protools_version`, `sample_rate`, `bit_depth`, `audio_format_name` (`"WAV"|"AIFF"`), `is_interleaved`, `tempo_bpm`, `frame_rate_label`, `is_drop_frame`, `start_timecode`, `session_length_timecode`, `main_counter_format`, `edit_mode`, `edit_tool`, `loop_playback`, `record_mode`, `conductor_enabled`, `active_window` (`"Edit"|"Mix"|""`), `edit_scroll_y`
+- **`PtxSessionInfo`:** `file_path`, `protools_version`, `sample_rate`, `bit_depth`, `audio_format_name` (`"WAV"|"AIFF"`), `is_interleaved`, `pan_depth_db` (`-2.5|-3.0|-4.5|-6.0|None`), `pan_depth_code`, `tempo_bpm`, `frame_rate_label`, `is_drop_frame`, `start_timecode`, `session_length_timecode`, `main_counter_format`, `edit_mode`, `edit_tool`, `loop_playback`, `record_mode`, `conductor_enabled`, `active_window` (`"Edit"|"Mix"|""`), `edit_scroll_y`, `is_legacy`
 - **`PtxTrack`:**
   - Identity/layout: `index`, `name`, `uuid_hex`, `track_type`, `format`, `channel_count`, `is_folder`, `is_folder_open`, `parent_folder_name`, `parent_folder_uuid`, `child_track_names`, `timebase`, `comment`
   - Appearance/state: `color_index`, `color_rgb` (`(r,g,b) | None`), `track_height_px`, `track_height_name`, `is_hidden`, `is_inactive`, `is_selected`
@@ -95,7 +95,7 @@ In `v0.3.0`, `PtxSessionEditor` has **full write parity**—you can add all 8 tr
   - `ed.add_group(name, tracks, *, group_type="Mix/Edit", vca=None, active=True, attributes=None)` / `ed.modify_group(name, *, new_name=None, tracks=None, add_tracks=None, remove_tracks=None, vca=UNSET, group_type=None, active=None)` / `ed.delete_group(name)`
   - `ed.add_marker(name, *, at, comment="", color=None, ruler=0)` / `ed.delete_marker(number_or_name)`
   - `ed.create_subclip(source_clip, new_name, *, source_offset=0, length, sync_point=0)` / `ed.rename_clips(renames)`
-  - `ed.set_tempo(...)` / `ed.set_meter(...)` / `ed.set_key_signature(...)` / `ed.set_timecode(fps=..., pull=...)` / `ed.set_transport(...)` / `ed.set_window_view(active_window=..., edit_scroll_y=...)` / `ed.set_session_settings(...)`
+  - `ed.set_tempo(...)` / `ed.set_meter(...)` / `ed.set_key_signature(...)` / `ed.set_timecode(fps=..., pull=...)` / `ed.set_transport(...)` / `ed.set_window_view(active_window=..., edit_scroll_y=...)` / `ed.set_session_settings(..., pan_depth_db=-3.0)` *(valid `pan_depth_db`: `-2.5`, `-3.0`, `-4.5`, `-6.0`)*
 - **Output:** `ed.to_bytes() -> bytes` / `ed.save(output_path) -> PtxPatchResult` *(never pass the source path!)*
 
 ### `TrackEditor` & `ClipEditor`
@@ -106,7 +106,7 @@ In `v0.3.0`, `PtxSessionEditor` has **full write parity**—you can add all 8 tr
 - **`ClipEditor` (`tr.clip_at(position)`):** `set_gain(gain_db)`, `automate_gain(points, *, timebase="Samples", merge=False)`, `set_mute`, `set_color`, `set_loop`, `set_fade_in`, `set_fade_out`, `split(at)`, `split_with_crossfade(at, *, length, pre_length=None, link="equal_power")`, `keep_regions(regions, *, names=None)`, `relink_to(*, source_audio_path, new_audio_path, ...)`, `move_to`, `trim`, `duplicate_to`, `delete`
 
 ### Synthesis & Bundles (`PtxSessionBuilder`)
-- Build fresh sessions programmatically (`PtxSessionBuilder(sample_rate=48000, bit_depth=24, tempo=120.0)`) or round-trip declarative specs via `PtxSessionBuilder.from_spec(spec)` / `builder.to_spec()`.
+- Build fresh sessions programmatically (`PtxSessionBuilder(sample_rate=48000, bit_depth=24, tempo=120.0, pan_depth_db=-3.0)`) or round-trip declarative specs via `PtxSessionBuilder.from_spec(spec)` / `builder.to_spec()`.
 - Export a self-contained session folder (`<dir>/<name>.ptx` + `Audio Files/`): `builder.save_bundle(output_dir, *, session_name=None, copy_audio=True)`.
 
 ## 5. AAX `0x1038` Plugin State Decoders
